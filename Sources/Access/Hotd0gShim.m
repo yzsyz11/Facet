@@ -1,3 +1,4 @@
+
 //
 //  Hotd0gShim.m
 //  AirBeep
@@ -1043,12 +1044,22 @@ NSDictionary *hd_grant_path(NSString *path) {
     if ([canonical isEqualToString:@"/private/var/mobile/Library"] ||
         [canonical hasPrefix:@"/private/var/mobile/Library/"]) {
         NSDictionary *grant = hd_fid_grant(canonical);
-        // FileProvider refuses hidden items such as .facet-backups (EPERM);
-        // the Library token covers every descendant, so fall back to it.
-        if (![grant[@"ok"] boolValue] && !ConnectionLost() &&
-            ![canonical isEqualToString:@"/private/var/mobile/Library"]) {
-            L(@"grant %@ failed (%@), falling back to Library", canonical, grant[@"detail"]);
+        if ([grant[@"ok"] boolValue] || ConnectionLost()) return grant;
+
+        // iOS 17/18: LocalStorage fid= resolution returns -1005. Try the other
+        // two hotd0g grant paths before falling back to the Library root.
+        L(@"grant %@ failed via fid (%@), trying bookmark", canonical, grant[@"detail"]);
+        NSDictionary *byBookmark = hd_bookmark_grant(canonical);
+        if ([byBookmark[@"ok"] boolValue]) return byBookmark;
+
+        L(@"grant %@ failed via bookmark (%@), trying Photos", canonical, byBookmark[@"detail"]);
+        NSDictionary *byPhotos = hd_photos_grant(canonical);
+        if ([byPhotos[@"ok"] boolValue]) return byPhotos;
+
+        if (![canonical isEqualToString:@"/private/var/mobile/Library"]) {
+            L(@"grant %@ failed, falling back to Library", canonical);
             grant = hd_fid_grant(@"/private/var/mobile/Library");
+            if ([grant[@"ok"] boolValue]) return grant;
         }
         return grant;
     }
